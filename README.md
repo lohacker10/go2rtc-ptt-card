@@ -1,35 +1,38 @@
-# go2rtc PTT Card
+# 🎙️ go2rtc PTT Card
 
 ![go2rtc PTT Card preview](docs/preview.svg)
 
-A tiny **audio-only push-to-talk Lovelace card** for Home Assistant and [go2rtc](https://github.com/AlexxIT/go2rtc).
+A small **audio-only push-to-talk Lovelace card** for Home Assistant and [go2rtc](https://github.com/AlexxIT/go2rtc).
 
-It opens a WebRTC session containing only the browser microphone and sends it to a go2rtc stream that exposes a two-way-audio/backchannel track. No camera video is rendered.
+It opens a WebRTC session containing only the browser microphone and sends it to a go2rtc stream with a working two-way-audio/backchannel track. **No camera video is rendered or hidden in the background.**
 
-The default UI is intentionally inspired by the compact **Mushroom legacy chip** aesthetic, but Mushroom is **not** a dependency.
+The default UI is deliberately inspired by the classic **Mushroom Legacy card** look: rounded full card, square icon tile, primary text and secondary state. Mushroom itself is **not** required.
 
-> Early release: v0.1.0. Test it on your own setup before relying on it for intercom/access-control workflows.
+> 🧪 **Project status:** v0.2.0. This is an early community project; test it carefully before using it for critical intercom or access-control workflows.
 
-## Features
+## ✨ Features
 
-- Audio-only WebRTC: no hidden video player.
-- Hold to talk, release to mute.
-- Touch, mouse and keyboard support.
-- Keeps the WebRTC session warm briefly after release for fast repeated PTT.
-- Uses Home Assistant theme variables.
-- Zero JavaScript dependencies and no build step.
-- Works with any go2rtc source that exposes a working audio backchannel (Tapo, compatible RTSP/ONVIF cameras, doorbells, intercoms, etc.).
+- 🎤 **Hold to talk, release to mute**.
+- 🔊 Audio-only WebRTC uplink — no hidden video player.
+- 🍄 Mushroom Legacy-inspired appearance without a Mushroom dependency.
+- ↔️ `layout: horizontal` and ↕️ `layout: vertical`.
+- 📱 Touch, mouse and keyboard support.
+- ⚡ Keeps the WebRTC session warm briefly after release for faster repeated PTT.
+- 🎨 Uses Home Assistant theme variables and supports optional icon/accent colors.
+- 🧩 Zero JavaScript dependencies and no build step.
+- 🐦 Works with any go2rtc source that exposes a working audio backchannel: Tapo, compatible RTSP cameras, doorbells, intercoms and more.
+- 🐺 Optional same-origin proxy support through the official Home Assistant Frigate integration.
 
-## Requirements
+## ✅ Requirements
 
 1. A go2rtc stream with a working backchannel/two-way-audio track.
 2. Home Assistant must be opened in a **secure context (HTTPS)** for browser microphone access.
-3. The browser must be able to reach the go2rtc WebSocket API (`/api/ws`) over `wss://` when Home Assistant is HTTPS.
+3. The browser must reach the go2rtc WebSocket signaling API either directly or through a reverse/proxy endpoint.
 4. WebRTC ICE candidates/ports must be reachable for your network topology.
 
-You can verify the source in the go2rtc WebUI using **Probe**. A two-way capable producer normally exposes an audio media direction usable as a backchannel.
+💡 Use **Probe** in the go2rtc WebUI to confirm the source exposes a usable audio backchannel before troubleshooting the card.
 
-## go2rtc example
+## 📹 go2rtc example
 
 The card is source-agnostic. This is only an example of a dedicated talk stream:
 
@@ -40,19 +43,17 @@ go2rtc:
       - "tapo://YOUR_WORKING_TAPO_SOURCE@192.168.1.50?subtype=1"
 ```
 
-For cameras where the regular video stream should not occupy the backchannel, keep your normal Main/Sub streams separate and dedicate a third stream to PTT.
+For cameras where your normal live/record stream should not occupy the backchannel, keep Main/Sub separate and dedicate a third stream to PTT.
 
-## Installation
+## 📦 Installation
 
 ### HACS custom repository
 
 1. Publish this repository on GitHub as `go2rtc-ptt-card`.
 2. HACS → three-dot menu → **Custom repositories**.
-3. Add your GitHub repository URL as type **Dashboard**.
+3. Add the GitHub repository URL as type **Dashboard**.
 4. Install **go2rtc PTT Card**.
-5. Reload Home Assistant frontend.
-
-HACS expects dashboard plugins to provide a matching `.js` file and a root `hacs.json`; this repository is laid out for that use.
+5. Reload the Home Assistant frontend.
 
 ### Manual
 
@@ -69,36 +70,100 @@ url: /local/go2rtc-ptt-card.js
 type: module
 ```
 
-## Basic card
+During development, adding a version query helps bypass frontend cache:
 
 ```yaml
-type: custom:go2rtc-ptt-card
-stream: front_door_twoway
-server: https://go2rtc.example.com
-name: Parla
-icon: mdi:microphone
+url: /local/go2rtc-ptt-card.js?v=0.2.0
+type: module
 ```
 
-Press and hold the chip to transmit. Release it to mute the microphone track.
+## 🍄 Mushroom Legacy-style layouts
 
-## Compact icon-only chip
+### ↔️ Horizontal — default
+
+This is closest to the classic Mushroom card shown in most dashboards: icon tile on the left, name and state stacked on the right.
 
 ```yaml
 type: custom:go2rtc-ptt-card
 stream: front_door_twoway
-server: https://go2rtc.example.com
+frigate_proxy: true
+name: Parla
+icon: mdi:microphone
+layout: horizontal
+idle_text: Tieni premuto
+ready_text: Pronto
+talking_text: Sto parlando…
+connecting_text: Connessione…
+```
+
+### ↕️ Vertical
+
+```yaml
+type: custom:go2rtc-ptt-card
+stream: front_door_twoway
+frigate_proxy: true
+name: Parla
+icon: mdi:microphone
+layout: vertical
+idle_text: Tieni premuto
+```
+
+The vertical layout centers the icon above the name/state, similar to Mushroom's vertical layout option.
+
+### 🎤 Icon-only
+
+```yaml
+type: custom:go2rtc-ptt-card
+stream: front_door_twoway
+frigate_proxy: true
 show_name: false
+show_state: false
 icon: mdi:microphone
 ```
 
-## Same-origin reverse proxy
+## 🐺 Home Assistant Frigate integration proxy
 
-If `/api/ws` is reverse-proxied on the **same origin as Home Assistant**, `server` can be omitted:
+If the official Frigate integration exposes the go2rtc proxy, use:
 
 ```yaml
 type: custom:go2rtc-ptt-card
 stream: front_door_twoway
+frigate_proxy: true
 name: Parla
+```
+
+The card uses Home Assistant's same-origin WebSocket proxy instead of exposing the go2rtc API directly to the browser.
+
+For multiple Frigate integration instances:
+
+```yaml
+type: custom:go2rtc-ptt-card
+stream: front_door_twoway
+frigate_proxy: true
+frigate_instance_id: YOUR_INSTANCE_ID
+```
+
+Equivalent manual override:
+
+```yaml
+ws_url: /api/frigate/go2rtc/ws/api/ws
+```
+
+Relative HTTP(S) proxy URLs are automatically upgraded to `ws://` / `wss://`.
+
+## 🌐 Direct go2rtc / reverse proxy
+
+```yaml
+type: custom:go2rtc-ptt-card
+stream: front_door_twoway
+server: https://go2rtc.example.com
+name: Push to talk
+```
+
+This resolves signaling to:
+
+```text
+wss://go2rtc.example.com/api/ws?src=front_door_twoway
 ```
 
 If go2rtc is mounted under a path prefix:
@@ -107,131 +172,132 @@ If go2rtc is mounted under a path prefix:
 type: custom:go2rtc-ptt-card
 stream: front_door_twoway
 server: https://home.example.com/go2rtc
-name: Parla
 ```
 
-This resolves signaling to:
-
-```text
-wss://home.example.com/go2rtc/api/ws?src=front_door_twoway
-```
-
-You can also provide a full `ws_url` override:
+Or provide a full WebSocket URL override:
 
 ```yaml
-type: custom:go2rtc-ptt-card
-stream: front_door_twoway
 ws_url: wss://home.example.com/go2rtc/api/ws
 ```
 
 The card appends the `src` query parameter automatically.
 
-## Configuration
+## ⚙️ Configuration
 
 | Option | Required | Default | Description |
 |---|---:|---|---|
 | `stream` | yes | — | go2rtc stream name. |
-| `server` | no | current HA origin | Base HTTP/HTTPS URL of go2rtc or its reverse proxy. Converted to WS/WSS automatically. |
+| `server` | no | current HA origin | Base HTTP/HTTPS URL of go2rtc or its reverse proxy. |
 | `ws_path` | no | `/api/ws` | WebSocket API path appended to `server`. |
-| `ws_url` | no | — | Full WebSocket URL override. |
-| `name` | no | `Parla` | Chip label. |
+| `ws_url` | no | — | Full or same-origin relative WebSocket proxy URL override. |
+| `frigate_proxy` | no | `false` | Use the Home Assistant Frigate integration go2rtc WebSocket proxy. |
+| `frigate_instance_id` | no | — | Optional Frigate integration instance ID when multiple instances exist. |
+| `name` | no | `Push to talk` | Primary card text. |
 | `icon` | no | `mdi:microphone` | Idle icon. |
-| `show_name` | no | `true` | Set `false` for an icon-only chip. |
-| `compact` | no | `true` | Compact 36 px chip; `false` uses 48 px. |
-| `disconnect_after` | no | `10` | Seconds to keep the WebRTC session alive after release. `0` keeps it until the card/page is unloaded. |
+| `active_icon` | no | `mdi:microphone-message` | Icon shown while transmitting. |
+| `layout` | no | `horizontal` | `horizontal` or `vertical`. |
+| `show_name` | no | `true` | Show the primary text. |
+| `show_state` | no | `true` | Show the secondary state line. |
+| `compact` | no | `false` | Use slightly smaller Mushroom-like dimensions. |
+| `idle_text` | no | `Hold to talk` | Secondary text while idle. |
+| `ready_text` | no | `Ready` | Secondary text while the warm session is ready. |
+| `connecting_text` | no | `Connecting…` | Secondary text during WebRTC setup. |
+| `talking_text` | no | `Talking…` | Secondary text while transmitting. |
+| `permission_text` | no | `Microphone permission…` | Text while browser permission is requested. |
+| `icon_color` | no | theme default | CSS color used by the idle icon. |
+| `active_color` | no | `var(--primary-color)` | CSS color used for ready/talking feedback. |
+| `disconnect_after` | no | `10` | Seconds to keep the WebRTC session alive after release. `0` keeps it until unload. |
 | `echo_cancellation` | no | `true` | Browser microphone constraint. |
 | `noise_suppression` | no | `true` | Browser microphone constraint. |
 | `auto_gain_control` | no | `true` | Browser microphone constraint. |
 | `aria_label` | no | `name` | Accessible button label. |
 | `debug` | no | `false` | Log signaling state to the browser console. |
 
-## Mushroom-style horizontal row
-
-The card is a normal Lovelace card, so you can place it beside other compact controls:
+## 🎨 Color example
 
 ```yaml
-type: horizontal-stack
-cards:
-  - type: custom:go2rtc-ptt-card
-    stream: front_door_twoway
-    server: https://go2rtc.example.com
-    name: Parla
-
-  # Other cards/chips can live beside it.
+type: custom:go2rtc-ptt-card
+stream: front_door_twoway
+frigate_proxy: true
+name: Citofono
+layout: horizontal
+icon_color: var(--secondary-text-color)
+active_color: var(--warning-color)
 ```
 
-For a true chip-row composition, use your preferred layout card/grid solution; this project intentionally has no dependency on Mushroom or layout-card.
+The card intentionally relies on Home Assistant theme variables for its background, typography, border radius and shadows, so it follows light/dark themes naturally.
 
-## Reverse proxy and security
+## 🔐 Security notes
 
-**Do not expose the go2rtc API openly to the Internet.** go2rtc's API can provide access to camera streams and other powerful functions. Put it behind a properly configured reverse proxy/authentication layer or an internal/same-origin proxy.
+⚠️ **Do not expose the go2rtc API openly to the Internet.** Prefer the Home Assistant Frigate proxy, a protected same-origin reverse proxy, VPN, or another authenticated setup.
 
-For cross-origin browser access, go2rtc may also require an appropriate API origin configuration. Prefer a same-origin reverse proxy where practical.
+Signaling and WebRTC media are separate paths. Remote operation may also require suitable go2rtc WebRTC candidates, firewall/NAT rules, or TURN depending on your topology.
 
-WebRTC media itself may additionally require the go2rtc WebRTC listener/candidates (commonly port 8555 TCP/UDP) or a TURN-capable topology for remote access.
+## 🧠 How it works
 
-## How it works
+1. 👆 You press and hold the card.
+2. 🎙️ The browser requests/uses microphone capture.
+3. 🔁 A `RTCPeerConnection` creates one `sendonly` audio transceiver.
+4. 🔌 The card connects to `/api/ws?src=<stream>`.
+5. 🤝 It exchanges `webrtc/offer`, `webrtc/answer` and ICE candidates with go2rtc.
+6. 🔊 While held, the microphone track is enabled.
+7. ✋ On release, the microphone track is disabled immediately.
+8. ⚡ The session can remain warm for `disconnect_after` seconds for faster repeated presses.
 
-The card follows go2rtc's documented WebSocket WebRTC signaling:
+## 🛡️ Privacy behavior
 
-1. Browser requests microphone permission.
-2. A `RTCPeerConnection` gets one audio transceiver with direction `sendonly`.
-3. The card connects to `/api/ws?src=<stream>`.
-4. It exchanges `webrtc/offer`, `webrtc/answer` and ICE candidates with go2rtc.
-5. While the user is holding the button, the microphone track is enabled.
-6. On release, the microphone track is disabled immediately.
+- 🔒 The microphone is requested only from an explicit user interaction.
+- 🔇 The audio track is disabled whenever the PTT control is not held.
+- 👁️ Hiding/leaving the page immediately releases the talk state.
+- 🧹 Removing the card stops microphone capture tracks.
 
-The connection may remain alive for `disconnect_after` seconds, making the next press faster without continuously transmitting microphone audio.
+## 🧰 Troubleshooting
 
-## Privacy behavior
+### “Microphone access requires Home Assistant over HTTPS”
 
-- The microphone is requested only from an explicit user press.
-- The audio track is disabled whenever the PTT button is not held.
-- Leaving/hiding the page immediately releases talk state.
-- Removing the card stops the microphone capture tracks.
+Browser microphone capture requires a secure context. Open Home Assistant through HTTPS.
 
-## Troubleshooting
+### “Unable to reach go2rtc” / WebSocket error
 
-**“Microphone requires HTTPS”**  
-Open Home Assistant through HTTPS. Browser microphone capture is restricted to secure contexts.
+Check `frigate_proxy`, `server`/`ws_url`, proxy WebSocket Upgrade support, TLS certificate and authentication.
 
-**“Unable to reach go2rtc” / WebSocket error**  
-Check the `server`/`ws_url`, reverse-proxy WebSocket Upgrade support, TLS certificate, and go2rtc origin policy.
+For the Frigate proxy, temporarily enable:
 
-**Connects locally but not remotely**  
-Signaling and media are separate. Verify go2rtc WebRTC ICE candidates, firewall/NAT, TCP/UDP listener, or TURN setup.
+```yaml
+debug: true
+```
 
-**Button connects but camera is silent**  
-Probe the go2rtc source and verify that the stream really exposes a working audio backchannel. Also test the same source with go2rtc's own `webrtc.html?media=microphone` or another known two-way client.
+and inspect the browser console.
 
-## Project status / compatibility
+### Connects locally but not remotely
 
-This card uses the documented go2rtc `/api/ws` WebRTC signaling interface. It does not depend on private Advanced Camera Card or WebRTC Camera APIs.
+Signaling and media are separate. Verify go2rtc WebRTC ICE candidates, firewall/NAT, listener ports or TURN setup.
 
-Tested design target:
+### The button connects but the camera is silent
 
-- Home Assistant modern Lovelace frontend
-- Chromium/Chrome/Android WebView with HTTPS
-- go2rtc WebSocket signaling API
+Probe the go2rtc stream and confirm a real audio backchannel is available. Test the same source with go2rtc's own WebRTC microphone client or another known-good two-way client.
 
-Please report camera/browser/go2rtc versions when filing issues.
-
-## Development
+## 🧑‍💻 Development
 
 There is no build step. Edit `go2rtc-ptt-card.js`, copy it into Home Assistant as a module resource, then hard-refresh the frontend.
 
 Suggested repository topics:
 
 ```text
-home-assistant lovelace go2rtc webrtc push-to-talk ptt intercom doorbell camera hacs
+home-assistant lovelace go2rtc webrtc push-to-talk ptt intercom doorbell camera hacs mushroom
 ```
 
-## License
+## 🤝 Contributing
 
-MIT. See [LICENSE](LICENSE).
+Issues and pull requests are welcome. When reporting a problem, include:
 
-## Acknowledgements
+- Home Assistant version
+- browser / Companion App version
+- go2rtc / Frigate version
+- camera/intercom model
+- whether the stream works in go2rtc's own two-way WebRTC test
+- relevant browser console logs with `debug: true`
 
-- [go2rtc](https://github.com/AlexxIT/go2rtc) for the streaming and WebRTC signaling platform.
-- [Home Assistant](https://www.home-assistant.io/) for Lovelace/custom-card support.
-- Mushroom for the visual inspiration only. This project is not affiliated with Mushroom and does not import its code.
+## 📄 License
+
+MIT — see [LICENSE](LICENSE).

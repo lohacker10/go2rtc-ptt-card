@@ -1,6 +1,21 @@
+# Horizontal Mushroom Legacy-style card using the Home Assistant Frigate proxy.
 type: custom:go2rtc-ptt-card
 stream: telecamera_nord_twoway
-server: https://go2rtc.example.com
+frigate_proxy: true
 name: Parla
 icon: mdi:microphone
+layout: horizontal
+idle_text: Tieni premuto
+ready_text: Pronto
+talking_text: Sto parlando…
+connecting_text: Connessione…
 disconnect_after: 10
+
+# Vertical variant.
+type: custom:go2rtc-ptt-card
+stream: telecamera_nord_twoway
+frigate_proxy: true
+name: Parla
+icon: mdi:microphone
+layout: vertical
+idle_text: Tieni premuto

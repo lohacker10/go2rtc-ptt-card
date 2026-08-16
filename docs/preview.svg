@@ -1,8 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="520" height="150" viewBox="0 0 520 150">
-  <rect width="520" height="150" rx="18" fill="#111827"/>
-  <rect x="135" y="54" width="250" height="42" rx="21" fill="#374151"/>
-  <circle cx="161" cy="75" r="15" fill="#4b5563"/>
-  <path d="M161 65c-4 0-6 3-6 7v5c0 4 2 7 6 7s6-3 6-7v-5c0-4-2-7-6-7zm-10 12c0 5 4 9 9 10v5h-5v3h12v-3h-5v-5c5-1 9-5 9-10h-3c0 4-3 7-7 7s-7-3-7-7h-3z" fill="#f9fafb"/>
-  <text x="190" y="81" font-family="Arial, sans-serif" font-size="15" font-weight="600" fill="#f9fafb">Tieni premuto per parlare</text>
-  <text x="260" y="126" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#9ca3af">go2rtc PTT Card · Mushroom-inspired compact style</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="300" viewBox="0 0 720 300">
+  <rect width="720" height="300" rx="24" fill="#111111"/>
+  <text x="38" y="42" fill="#e7e7e7" font-family="Arial, sans-serif" font-size="20" font-weight="700">go2rtc PTT Card — Mushroom Legacy-inspired layouts</text>
+
+  <rect x="38" y="70" width="382" height="72" rx="15" fill="#202020"/>
+  <rect x="50" y="85" width="42" height="42" rx="13" fill="#303030"/>
+  <path d="M71 94a6 6 0 0 0-6 6v8a6 6 0 0 0 12 0v-8a6 6 0 0 0-6-6zm-10 13v1a10 10 0 0 0 9 10v4h-5v3h12v-3h-5v-4a10 10 0 0 0 9-10v-1h-3v1a7 7 0 0 1-14 0v-1z" fill="#a5a5a5"/>
+  <text x="108" y="102" fill="#f2f2f2" font-family="Arial, sans-serif" font-size="15" font-weight="700">Parla</text>
+  <text x="108" y="123" fill="#d2d2d2" font-family="Arial, sans-serif" font-size="13" font-weight="700">Tieni premuto</text>
+
+  <rect x="454" y="70" width="170" height="190" rx="15" fill="#202020"/>
+  <rect x="513" y="98" width="52" height="52" rx="14" fill="#4a3511"/>
+  <path d="M539 108a7 7 0 0 0-7 7v9a7 7 0 0 0 14 0v-9a7 7 0 0 0-7-7zm-12 15v1a12 12 0 0 0 10 12v5h-6v3h16v-3h-6v-5a12 12 0 0 0 10-12v-1h-3v1a9 9 0 0 1-18 0v-1z" fill="#ffb300"/>
+  <text x="539" y="184" text-anchor="middle" fill="#f2f2f2" font-family="Arial, sans-serif" font-size="15" font-weight="700">Parla</text>
+  <text x="539" y="206" text-anchor="middle" fill="#d2d2d2" font-family="Arial, sans-serif" font-size="13" font-weight="700">Sto parlando…</text>
+
+  <text x="38" y="186" fill="#adadad" font-family="Arial, sans-serif" font-size="14">↔ Horizontal</text>
+  <text x="454" y="282" fill="#adadad" font-family="Arial, sans-serif" font-size="14">↕ Vertical</text>
 </svg>

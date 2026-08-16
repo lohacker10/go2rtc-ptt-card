@@ -1,11 +1,13 @@
 /*
- * go2rtc PTT Card v0.1.0
+ * go2rtc PTT Card v0.2.0
  * Audio-only push-to-talk Lovelace card for go2rtc WebRTC backchannels.
+ * Mushroom Legacy-inspired UI, without a Mushroom dependency.
  * MIT License
  */
 
-const CARD_VERSION = "0.1.0";
+const CARD_VERSION = "0.2.0";
 const DEFAULT_WS_PATH = "/api/ws";
+const VALID_LAYOUTS = new Set(["horizontal", "vertical"]);
 
 class Go2RtcPttCard extends HTMLElement {
   constructor() {
@@ -58,15 +60,33 @@ class Go2RtcPttCard extends HTMLElement {
       throw new Error("go2rtc-ptt-card: 'stream' is required");
     }
 
+    const layout = VALID_LAYOUTS.has(config.layout) ? config.layout : "horizontal";
+
     this._config = {
       stream: config.stream,
       server: config.server || window.location.origin,
       ws_path: config.ws_path || DEFAULT_WS_PATH,
       ws_url: config.ws_url || null,
-      name: config.name ?? "Parla",
+      frigate_proxy: config.frigate_proxy === true,
+      frigate_instance_id: config.frigate_instance_id || null,
+
+      name: config.name ?? "Push to talk",
       icon: config.icon || "mdi:microphone",
+      active_icon: config.active_icon || "mdi:microphone-message",
+      layout,
       show_name: config.show_name !== false,
-      compact: config.compact !== false,
+      show_state: config.show_state !== false,
+      compact: config.compact === true,
+
+      idle_text: config.idle_text ?? "Hold to talk",
+      ready_text: config.ready_text ?? "Ready",
+      connecting_text: config.connecting_text ?? "Connecting…",
+      talking_text: config.talking_text ?? "Talking…",
+      permission_text: config.permission_text ?? "Microphone permission…",
+
+      icon_color: config.icon_color || null,
+      active_color: config.active_color || null,
+
       disconnect_after: Number.isFinite(Number(config.disconnect_after))
         ? Math.max(0, Number(config.disconnect_after))
         : 10,
@@ -94,25 +114,34 @@ class Go2RtcPttCard extends HTMLElement {
   }
 
   getCardSize() {
-    return 1;
+    return this._config?.layout === "vertical" ? 2 : 1;
   }
 
   getGridOptions() {
-    return {
-      rows: 1,
-      columns: this._config?.show_name === false ? 1 : 3,
-      min_rows: 1,
-      min_columns: 1,
-    };
+    if (this._config?.layout === "vertical") {
+      return { rows: 2, columns: 3, min_rows: 2, min_columns: 2 };
+    }
+    return { rows: 1, columns: 6, min_rows: 1, min_columns: 2 };
   }
 
   _log(...args) {
-    if (this._config?.debug) console.debug("[go2rtc-ptt-card]", ...args);
+    if (this._config?.debug) console.debug(`[go2rtc-ptt-card ${CARD_VERSION}]`, ...args);
   }
 
   _buildWsUrl() {
-    if (this._config.ws_url) {
-      const wsUrl = new URL(this._config.ws_url, window.location.href);
+    let explicitUrl = this._config.ws_url;
+
+    if (this._config.frigate_proxy) {
+      const instance = this._config.frigate_instance_id
+        ? `/${encodeURIComponent(this._config.frigate_instance_id)}`
+        : "";
+      explicitUrl = `/api/frigate${instance}/go2rtc/ws/api/ws`;
+    }
+
+    if (explicitUrl) {
+      const wsUrl = new URL(explicitUrl, window.location.href);
+      if (wsUrl.protocol === "https:") wsUrl.protocol = "wss:";
+      if (wsUrl.protocol === "http:") wsUrl.protocol = "ws:";
       wsUrl.searchParams.set("src", this._config.stream);
       return wsUrl.toString();
     }
@@ -135,10 +164,10 @@ class Go2RtcPttCard extends HTMLElement {
     if (this._micTrack && this._micTrack.readyState === "live") return;
 
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-      throw new Error("Il microfono richiede Home Assistant aperto in HTTPS");
+      throw new Error("Microphone access requires Home Assistant over HTTPS");
     }
 
-    this._status = "Permesso microfono…";
+    this._status = this._config.permission_text;
     this._render();
 
     const constraints = {
@@ -153,9 +182,9 @@ class Go2RtcPttCard extends HTMLElement {
     this._micStream = await navigator.mediaDevices.getUserMedia(constraints);
     this._micTrack = this._micStream.getAudioTracks()[0];
 
-    if (!this._micTrack) throw new Error("Nessuna traccia microfono disponibile");
+    if (!this._micTrack) throw new Error("No microphone audio track available");
 
-    // Privacy by default: the microphone track exists, but is muted until press.
+    // Privacy by default: capture can stay warm, transmission is disabled until press.
     this._micTrack.enabled = false;
   }
 
@@ -183,12 +212,12 @@ class Go2RtcPttCard extends HTMLElement {
       this._pc = null;
     }
 
-    this._setState("connecting", "Connessione…");
+    this._setState("connecting", this._config.connecting_text);
 
     const pc = new RTCPeerConnection();
     this._pc = pc;
 
-    // Audio-only uplink. This intentionally does not request video or camera audio.
+    // Audio-only uplink: no video and no camera downlink is rendered.
     pc.addTransceiver(this._micTrack, {
       direction: "sendonly",
       streams: [this._micStream],
@@ -199,9 +228,12 @@ class Go2RtcPttCard extends HTMLElement {
       if (pc !== this._pc) return;
 
       if (pc.connectionState === "connected") {
-        this._setState(this._pressed ? "talking" : "ready", this._pressed ? "Parla" : "Pronto");
+        this._setState(
+          this._pressed ? "talking" : "ready",
+          this._pressed ? this._config.talking_text : this._config.ready_text,
+        );
       } else if (pc.connectionState === "failed") {
-        this._fail(new Error("Connessione WebRTC fallita"));
+        this._fail(new Error("WebRTC connection failed"));
       } else if (pc.connectionState === "disconnected") {
         if (!this._pressed) this._setState("idle", "");
       }
@@ -215,7 +247,7 @@ class Go2RtcPttCard extends HTMLElement {
     await new Promise((resolve, reject) => {
       let answered = false;
       let opened = false;
-      let timeout = setTimeout(() => reject(new Error("Timeout connessione go2rtc")), 10000);
+      let timeout = setTimeout(() => reject(new Error("go2rtc connection timeout")), 10000);
 
       const done = () => {
         if (timeout) clearTimeout(timeout);
@@ -263,7 +295,7 @@ class Go2RtcPttCard extends HTMLElement {
             resolve();
           } else if (msg.type === "error") {
             done();
-            reject(new Error(msg.value || "Errore go2rtc"));
+            reject(new Error(msg.value || "go2rtc error"));
           }
         } catch (err) {
           this._log("ws parse/handling error", err);
@@ -273,14 +305,14 @@ class Go2RtcPttCard extends HTMLElement {
       ws.addEventListener("error", () => {
         if (!answered) {
           done();
-          reject(new Error(opened ? "Errore WebSocket go2rtc" : "Impossibile raggiungere go2rtc"));
+          reject(new Error(opened ? "go2rtc WebSocket error" : "Unable to reach go2rtc"));
         }
       });
 
       ws.addEventListener("close", () => {
         if (!answered) {
           done();
-          reject(new Error("Connessione WebSocket chiusa prima della risposta WebRTC"));
+          reject(new Error("go2rtc WebSocket closed before WebRTC answer"));
         }
       });
     });
@@ -300,7 +332,6 @@ class Go2RtcPttCard extends HTMLElement {
 
   async _pressTalk(ev) {
     if (!this._config || this._pressed) return;
-
     if (ev?.button !== undefined && ev.button !== 0) return;
     ev?.preventDefault?.();
 
@@ -313,12 +344,12 @@ class Go2RtcPttCard extends HTMLElement {
     this._error = "";
 
     try {
-      // getUserMedia is intentionally initiated from the pointer/key gesture.
+      // getUserMedia remains directly tied to a user gesture.
       await this._ensureMicrophone();
       if (!this._pressed) return;
 
       this._micTrack.enabled = true;
-      this._setState("connecting", "Connessione…");
+      this._setState("connecting", this._config.connecting_text);
       await this._ensureSession();
 
       if (!this._pressed) {
@@ -328,7 +359,7 @@ class Go2RtcPttCard extends HTMLElement {
       }
 
       this._micTrack.enabled = true;
-      this._setState("talking", "Parla");
+      this._setState("talking", this._config.talking_text);
     } catch (err) {
       if (this._micTrack) this._micTrack.enabled = false;
       this._fail(err);
@@ -349,7 +380,7 @@ class Go2RtcPttCard extends HTMLElement {
     }
 
     if (this._pc?.connectionState === "connected") {
-      this._setState("ready", "Pronto");
+      this._setState("ready", this._config.ready_text);
     } else if (this._state !== "error") {
       this._setState("idle", "");
     }
@@ -402,7 +433,7 @@ class Go2RtcPttCard extends HTMLElement {
   }
 
   _fail(err) {
-    const message = err?.message || String(err || "Errore sconosciuto");
+    const message = err?.message || String(err || "Unknown error");
     this._error = message;
     this._log("error", err);
     this._setState("error", message);
@@ -422,6 +453,14 @@ class Go2RtcPttCard extends HTMLElement {
     }
   }
 
+  _secondaryText() {
+    if (this._state === "error") return this._error;
+    if (this._state === "talking") return this._config.talking_text;
+    if (this._state === "connecting") return this._status || this._config.connecting_text;
+    if (this._state === "ready") return this._config.ready_text;
+    return this._status || this._config.idle_text;
+  }
+
   _render() {
     if (!this.shadowRoot || !this._config) return;
 
@@ -429,129 +468,179 @@ class Go2RtcPttCard extends HTMLElement {
     const connecting = this._state === "connecting";
     const error = this._state === "error";
     const ready = this._state === "ready";
+    const layout = this._config.layout;
+    const secondary = this._secondaryText();
 
-    const label = error
-      ? this._error
-      : active
-        ? "Parla ora"
-        : connecting
-          ? "Connessione…"
-          : ready
-            ? "Tieni premuto"
-            : this._config.name;
+    const iconColor = this._config.icon_color
+      ? this._escapeCss(this._config.icon_color)
+      : "var(--secondary-text-color, #9e9e9e)";
+    const activeColor = this._config.active_color
+      ? this._escapeCss(this._config.active_color)
+      : "var(--primary-color, #03a9f4)";
+
+    const horizontalMinHeight = this._config.compact ? "52px" : "64px";
+    const horizontalIconSize = this._config.compact ? "36px" : "42px";
+    const horizontalRadius = this._config.compact ? "11px" : "13px";
+    const verticalIconSize = this._config.compact ? "44px" : "52px";
 
     this.shadowRoot.innerHTML = `
       <style>
         :host {
           display: block;
-          --ptt-height: ${this._config.compact ? "36px" : "48px"};
-          --ptt-radius: 999px;
+          width: 100%;
           -webkit-tap-highlight-color: transparent;
+          --ptt-active-color: ${activeColor};
+          --ptt-idle-icon-color: ${iconColor};
         }
 
         ha-card {
-          background: transparent;
-          box-shadow: none;
-          border: 0;
-          overflow: visible;
+          position: relative;
+          box-sizing: border-box;
+          width: 100%;
+          overflow: hidden;
           padding: 0;
+          background: var(--ha-card-background, var(--card-background-color, #1f1f1f));
+          border-radius: var(--ha-card-border-radius, 14px);
+          border: var(--ha-card-border-width, 0) solid var(--ha-card-border-color, transparent);
+          box-shadow: var(--ha-card-box-shadow, none);
+          transition: transform 90ms ease, background-color 120ms ease, box-shadow 120ms ease;
+        }
+
+        ha-card.active {
+          transform: scale(0.985);
         }
 
         .ptt {
           box-sizing: border-box;
-          width: fit-content;
-          min-width: ${this._config.show_name ? "96px" : "var(--ptt-height)"};
-          height: var(--ptt-height);
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          gap: 8px;
-          padding: ${this._config.show_name ? "0 12px 0 8px" : "0"};
-          border: none;
-          border-radius: var(--ptt-radius);
-          color: var(--primary-text-color, #212121);
-          background: var(
-            --chip-background,
-            rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.10)
-          );
+          width: 100%;
+          min-width: 0;
+          border: 0;
+          border-radius: inherit;
+          background: transparent;
+          color: var(--primary-text-color, #fff);
           font: inherit;
-          font-size: 14px;
-          font-weight: 500;
           cursor: pointer;
           user-select: none;
           -webkit-user-select: none;
           -webkit-touch-callout: none;
           touch-action: none;
-          transition: transform 90ms ease, background 120ms ease, color 120ms ease, box-shadow 120ms ease;
           outline: none;
         }
 
-        .ptt:hover {
-          background: var(
-            --chip-background,
-            rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.14)
-          );
+        .ptt.horizontal {
+          min-height: ${horizontalMinHeight};
+          display: grid;
+          grid-template-columns: ${horizontalIconSize} minmax(0, 1fr);
+          align-items: center;
+          gap: ${this._config.compact ? "9px" : "11px"};
+          padding: ${this._config.compact ? "7px 10px" : "10px 12px"};
+          text-align: left;
+        }
+
+        .ptt.vertical {
+          min-height: ${this._config.compact ? "108px" : "126px"};
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: ${this._config.compact ? "7px" : "9px"};
+          padding: ${this._config.compact ? "12px 10px" : "16px 12px"};
+          text-align: center;
         }
 
         .ptt:focus-visible {
-          box-shadow: 0 0 0 2px var(--primary-color, #03a9f4);
-        }
-
-        .ptt.active {
-          transform: scale(0.97);
-          color: var(--text-primary-color, #fff);
-          background: var(--primary-color, #03a9f4);
-          box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
-        }
-
-        .ptt.connecting {
-          color: var(--primary-color, #03a9f4);
-        }
-
-        .ptt.ready .icon-wrap {
-          color: var(--primary-color, #03a9f4);
-        }
-
-        .ptt.error {
-          color: var(--error-color, #db4437);
-          background: rgba(var(--rgb-error-color, 219, 68, 55), 0.12);
+          box-shadow: inset 0 0 0 2px var(--ptt-active-color);
         }
 
         .icon-wrap {
-          width: ${this._config.compact ? "28px" : "36px"};
-          height: ${this._config.compact ? "28px" : "36px"};
-          border-radius: 50%;
+          width: ${layout === "vertical" ? verticalIconSize : horizontalIconSize};
+          height: ${layout === "vertical" ? verticalIconSize : horizontalIconSize};
+          border-radius: ${layout === "vertical" ? "14px" : horizontalRadius};
           display: inline-flex;
           align-items: center;
           justify-content: center;
           flex: 0 0 auto;
-          color: var(--state-icon-color, var(--secondary-text-color, #727272));
-          background: rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.06);
+          color: var(--ptt-idle-icon-color);
+          background: rgba(var(--rgb-primary-text-color, 255, 255, 255), 0.08);
+          transition: color 120ms ease, background-color 120ms ease, transform 90ms ease;
+        }
+
+        .ready .icon-wrap,
+        .connecting .icon-wrap {
+          color: var(--ptt-active-color);
+          background: color-mix(in srgb, var(--ptt-active-color) 18%, transparent);
         }
 
         .active .icon-wrap {
-          color: inherit;
-          background: rgba(255, 255, 255, 0.14);
+          color: var(--ptt-active-color);
+          background: color-mix(in srgb, var(--ptt-active-color) 26%, transparent);
+          transform: scale(0.96);
+        }
+
+        .error .icon-wrap {
+          color: var(--error-color, #db4437);
+          background: color-mix(in srgb, var(--error-color, #db4437) 18%, transparent);
         }
 
         ha-icon {
-          --mdc-icon-size: ${this._config.compact ? "19px" : "22px"};
-          width: ${this._config.compact ? "19px" : "22px"};
-          height: ${this._config.compact ? "19px" : "22px"};
+          --mdc-icon-size: ${layout === "vertical"
+            ? (this._config.compact ? "24px" : "28px")
+            : (this._config.compact ? "20px" : "22px")};
+          width: var(--mdc-icon-size);
+          height: var(--mdc-icon-size);
         }
 
-        .label {
+        .text {
+          min-width: 0;
+          display: ${this._config.show_name || this._config.show_state ? "flex" : "none"};
+          flex-direction: column;
+          justify-content: center;
+          gap: 2px;
+          line-height: 1.25;
+        }
+
+        .vertical .text {
+          align-items: center;
+        }
+
+        .primary {
+          display: ${this._config.show_name ? "block" : "none"};
+          max-width: 100%;
+          color: var(--primary-text-color, #fff);
+          font-size: 14px;
+          font-weight: 600;
+          overflow: hidden;
+          text-overflow: ellipsis;
           white-space: nowrap;
-          line-height: 1;
         }
 
-        .dot {
-          display: ${connecting ? "inline-block" : "none"};
+        .secondary {
+          display: ${this._config.show_state ? "block" : "none"};
+          max-width: 100%;
+          color: ${error ? "var(--error-color, #db4437)" : "var(--secondary-text-color, #bdbdbd)"};
+          font-size: 12px;
+          font-weight: 600;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .vertical .primary,
+        .vertical .secondary {
+          white-space: normal;
+          text-align: center;
+        }
+
+        .spinner {
+          position: absolute;
+          top: 8px;
+          right: 8px;
+          display: ${connecting ? "block" : "none"};
           width: 6px;
           height: 6px;
           border-radius: 50%;
-          background: currentColor;
-          animation: pulse 900ms ease-in-out infinite alternate;
+          background: var(--ptt-active-color);
+          animation: pulse 800ms ease-in-out infinite alternate;
         }
 
         @keyframes pulse {
@@ -560,18 +649,21 @@ class Go2RtcPttCard extends HTMLElement {
         }
       </style>
 
-      <ha-card>
+      <ha-card class="${active ? "active" : ""}">
         <button
-          class="ptt ${active ? "active" : ""} ${connecting ? "connecting" : ""} ${ready ? "ready" : ""} ${error ? "error" : ""}"
+          class="ptt ${layout} ${active ? "active" : ""} ${connecting ? "connecting" : ""} ${ready ? "ready" : ""} ${error ? "error" : ""}"
           type="button"
           aria-label="${this._escapeHtml(this._config.aria_label)}"
           aria-pressed="${active ? "true" : "false"}"
-          title="${this._escapeHtml(error ? this._error : "Tieni premuto per parlare")}">
+          title="${this._escapeHtml(error ? this._error : this._config.idle_text)}">
           <span class="icon-wrap">
-            <ha-icon icon="${this._escapeHtml(active ? "mdi:microphone-message" : this._config.icon)}"></ha-icon>
+            <ha-icon icon="${this._escapeHtml(active ? this._config.active_icon : this._config.icon)}"></ha-icon>
           </span>
-          ${this._config.show_name ? `<span class="label">${this._escapeHtml(label)}</span>` : ""}
-          <span class="dot"></span>
+          <span class="text">
+            <span class="primary">${this._escapeHtml(this._config.name)}</span>
+            <span class="secondary">${this._escapeHtml(secondary)}</span>
+          </span>
+          <span class="spinner" aria-hidden="true"></span>
         </button>
       </ha-card>
     `;
@@ -592,6 +684,12 @@ class Go2RtcPttCard extends HTMLElement {
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#039;");
   }
+
+  _escapeCss(value) {
+    // CSS custom values are user-authored YAML. Restrict characters that could break
+    // out of a single property value while still allowing colors/variables/functions.
+    return String(value ?? "").replace(/[;{}<>]/g, "").trim();
+  }
 }
 
 if (!customElements.get("go2rtc-ptt-card")) {
@@ -605,9 +703,3 @@ window.customCards.push({
   description: "Audio-only push-to-talk card for go2rtc WebRTC backchannels.",
   preview: false,
 });
-
-console.info(
-  `%c go2rtc-ptt-card %c v${CARD_VERSION} `,
-  "color:white;background:#03a9f4;font-weight:700;padding:2px 5px;border-radius:3px 0 0 3px",
-  "color:#03a9f4;background:#e8f6fc;font-weight:700;padding:2px 5px;border-radius:0 3px 3px 0"
-);
