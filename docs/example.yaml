@@ -1,0 +1,6 @@
+type: custom:go2rtc-ptt-card
+stream: telecamera_nord_twoway
+server: https://go2rtc.example.com
+name: Parla
+icon: mdi:microphone
+disconnect_after: 10

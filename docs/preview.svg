@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="150" viewBox="0 0 520 150">
+  <rect width="520" height="150" rx="18" fill="#111827"/>
+  <rect x="135" y="54" width="250" height="42" rx="21" fill="#374151"/>
+  <circle cx="161" cy="75" r="15" fill="#4b5563"/>
+  <path d="M161 65c-4 0-6 3-6 7v5c0 4 2 7 6 7s6-3 6-7v-5c0-4-2-7-6-7zm-10 12c0 5 4 9 9 10v5h-5v3h12v-3h-5v-5c5-1 9-5 9-10h-3c0 4-3 7-7 7s-7-3-7-7h-3z" fill="#f9fafb"/>
+  <text x="190" y="81" font-family="Arial, sans-serif" font-size="15" font-weight="600" fill="#f9fafb">Tieni premuto per parlare</text>
+  <text x="260" y="126" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#9ca3af">go2rtc PTT Card · Mushroom-inspired compact style</text>
+</svg>
