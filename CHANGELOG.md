@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 - 2026-08-17
+
+- Fix Frigate proxy authentication by requesting a short-lived Home Assistant `auth/sign_path` URL before opening the WebSocket.
+- Add automatic fallback from the modern Frigate go2rtc proxy to the legacy MSE WebSocket proxy.
+- Add `media=microphone` to signaling URLs so go2rtc negotiates an audio-only microphone uplink.
+- Match go2rtc's browser WebRTC client with public STUN servers for more robust ICE negotiation.
+- Improve proxy/WebSocket error messages and redact `authSig` values from debug logs.
+- Add `signed_path_expires` configuration (default 60 seconds).
+- Add regression validation for the signed Frigate proxy URL construction.
+
 ## 0.2.0 - 2026-08-17
 
 - Redesign the UI to closely follow the classic Mushroom Legacy card structure: rounded full card, square icon tile, primary label and secondary state.

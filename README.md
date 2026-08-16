@@ -8,7 +8,7 @@ It opens a WebRTC session containing only the browser microphone and sends it to
 
 The default UI is deliberately inspired by the classic **Mushroom Legacy card** look: rounded full card, square icon tile, primary text and secondary state. Mushroom itself is **not** required.
 
-> 🧪 **Project status:** v0.2.0. This is an early community project; test it carefully before using it for critical intercom or access-control workflows.
+> 🧪 **Project status:** v0.3.0. This is an early community project; test it carefully before using it for critical intercom or access-control workflows.
 
 ## ✨ Features
 
@@ -73,7 +73,7 @@ type: module
 During development, adding a version query helps bypass frontend cache:
 
 ```yaml
-url: /local/go2rtc-ptt-card.js?v=0.2.0
+url: /local/go2rtc-ptt-card.js?v=0.3.0
 type: module
 ```
 
@@ -134,6 +134,8 @@ name: Parla
 
 The card uses Home Assistant's same-origin WebSocket proxy instead of exposing the go2rtc API directly to the browser.
 
+🔐 In `frigate_proxy` mode the card automatically asks Home Assistant for a short-lived signed path (`auth/sign_path`) before opening the WebSocket. This is required because a browser WebSocket cannot attach Home Assistant's normal Authorization header. The card first tries the modern Frigate go2rtc proxy and automatically falls back to the legacy MSE proxy for older Frigate integrations.
+
 For multiple Frigate integration instances:
 
 ```yaml
@@ -149,7 +151,7 @@ Equivalent manual override:
 ws_url: /api/frigate/go2rtc/ws/api/ws
 ```
 
-Relative HTTP(S) proxy URLs are automatically upgraded to `ws://` / `wss://`.
+Relative HTTP(S) proxy URLs are automatically upgraded to `ws://` / `wss://`. If you manually set `ws_url`, authentication/signing is your responsibility; `frigate_proxy: true` is the recommended Home Assistant mode.
 
 ## 🌐 Direct go2rtc / reverse proxy
 
@@ -163,7 +165,7 @@ name: Push to talk
 This resolves signaling to:
 
 ```text
-wss://go2rtc.example.com/api/ws?src=front_door_twoway
+wss://go2rtc.example.com/api/ws?src=front_door_twoway&media=microphone
 ```
 
 If go2rtc is mounted under a path prefix:
@@ -180,7 +182,7 @@ Or provide a full WebSocket URL override:
 ws_url: wss://home.example.com/go2rtc/api/ws
 ```
 
-The card appends the `src` query parameter automatically.
+The card appends both `src=<stream>` and `media=microphone` automatically.
 
 ## ⚙️ Configuration
 
@@ -192,6 +194,7 @@ The card appends the `src` query parameter automatically.
 | `ws_url` | no | — | Full or same-origin relative WebSocket proxy URL override. |
 | `frigate_proxy` | no | `false` | Use the Home Assistant Frigate integration go2rtc WebSocket proxy. |
 | `frigate_instance_id` | no | — | Optional Frigate integration instance ID when multiple instances exist. |
+| `signed_path_expires` | no | `60` | Lifetime in seconds of the Home Assistant signed proxy URL used to establish the WebSocket. |
 | `name` | no | `Push to talk` | Primary card text. |
 | `icon` | no | `mdi:microphone` | Idle icon. |
 | `active_icon` | no | `mdi:microphone-message` | Icon shown while transmitting. |
@@ -238,7 +241,7 @@ Signaling and WebRTC media are separate paths. Remote operation may also require
 1. 👆 You press and hold the card.
 2. 🎙️ The browser requests/uses microphone capture.
 3. 🔁 A `RTCPeerConnection` creates one `sendonly` audio transceiver.
-4. 🔌 The card connects to `/api/ws?src=<stream>`.
+4. 🔌 The card connects to `/api/ws?src=<stream>&media=microphone`. In Frigate proxy mode it first signs the same-origin proxy path through Home Assistant.
 5. 🤝 It exchanges `webrtc/offer`, `webrtc/answer` and ICE candidates with go2rtc.
 6. 🔊 While held, the microphone track is enabled.
 7. ✋ On release, the microphone track is disabled immediately.
@@ -257,9 +260,9 @@ Signaling and WebRTC media are separate paths. Remote operation may also require
 
 Browser microphone capture requires a secure context. Open Home Assistant through HTTPS.
 
-### “Unable to reach go2rtc” / WebSocket error
+### “Frigate/go2rtc proxy unreachable” / WebSocket error
 
-Check `frigate_proxy`, `server`/`ws_url`, proxy WebSocket Upgrade support, TLS certificate and authentication.
+With `frigate_proxy: true`, v0.3.0+ automatically signs the proxy path through Home Assistant and tries both the modern go2rtc proxy and the legacy MSE proxy. If both fail, verify that the official Frigate integration is installed/configured and that its camera streams already work through Home Assistant.
 
 For the Frigate proxy, temporarily enable:
 
@@ -267,7 +270,9 @@ For the Frigate proxy, temporarily enable:
 debug: true
 ```
 
-and inspect the browser console.
+and inspect the browser console. Signed URLs are redacted in debug logs.
+
+If you are upgrading from v0.2.x and still see the old generic **Unable to reach go2rtc** error, clear the frontend cache or add a new resource query such as `/local/go2rtc-ptt-card.js?v=0.3.0`.
 
 ### Connects locally but not remotely
 

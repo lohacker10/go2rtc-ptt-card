@@ -1,11 +1,11 @@
 /*
- * go2rtc PTT Card v0.2.0
+ * go2rtc PTT Card v0.3.0
  * Audio-only push-to-talk Lovelace card for go2rtc WebRTC backchannels.
  * Mushroom Legacy-inspired UI, without a Mushroom dependency.
  * MIT License
  */
 
-const CARD_VERSION = "0.2.0";
+const CARD_VERSION = "0.3.0";
 const DEFAULT_WS_PATH = "/api/ws";
 const VALID_LAYOUTS = new Set(["horizontal", "vertical"]);
 
@@ -69,6 +69,9 @@ class Go2RtcPttCard extends HTMLElement {
       ws_url: config.ws_url || null,
       frigate_proxy: config.frigate_proxy === true,
       frigate_instance_id: config.frigate_instance_id || null,
+      signed_path_expires: Number.isFinite(Number(config.signed_path_expires))
+        ? Math.max(10, Number(config.signed_path_expires))
+        : 60,
 
       name: config.name ?? "Push to talk",
       icon: config.icon || "mdi:microphone",
@@ -128,21 +131,30 @@ class Go2RtcPttCard extends HTMLElement {
     if (this._config?.debug) console.debug(`[go2rtc-ptt-card ${CARD_VERSION}]`, ...args);
   }
 
-  _buildWsUrl() {
-    let explicitUrl = this._config.ws_url;
-
-    if (this._config.frigate_proxy) {
-      const instance = this._config.frigate_instance_id
-        ? `/${encodeURIComponent(this._config.frigate_instance_id)}`
-        : "";
-      explicitUrl = `/api/frigate${instance}/go2rtc/ws/api/ws`;
+  _redactUrl(url) {
+    try {
+      const parsed = new URL(url, window.location.href);
+      if (parsed.searchParams.has("authSig")) parsed.searchParams.set("authSig", "<redacted>");
+      return parsed.toString();
+    } catch (_) {
+      return String(url);
     }
+  }
 
-    if (explicitUrl) {
-      const wsUrl = new URL(explicitUrl, window.location.href);
+  _withPttQuery(urlOrPath) {
+    const url = new URL(urlOrPath, window.location.origin);
+    url.searchParams.set("src", this._config.stream);
+    // This is important for go2rtc: advertise an audio-only browser microphone
+    // consumer/backchannel rather than the default video+audio receive session.
+    url.searchParams.set("media", "microphone");
+    return url;
+  }
+
+  _buildDirectWsUrl() {
+    if (this._config.ws_url) {
+      const wsUrl = this._withPttQuery(this._config.ws_url);
       if (wsUrl.protocol === "https:") wsUrl.protocol = "wss:";
       if (wsUrl.protocol === "http:") wsUrl.protocol = "ws:";
-      wsUrl.searchParams.set("src", this._config.stream);
       return wsUrl.toString();
     }
 
@@ -157,7 +169,66 @@ class Go2RtcPttCard extends HTMLElement {
     base.search = "";
     base.hash = "";
     base.searchParams.set("src", this._config.stream);
+    base.searchParams.set("media", "microphone");
     return base.toString();
+  }
+
+  _getFrigateProxyPaths() {
+    const instance = this._config.frigate_instance_id
+      ? `/${encodeURIComponent(this._config.frigate_instance_id)}`
+      : "";
+
+    // The modern integration route proxies the go2rtc API. The legacy MSE route
+    // is kept as a compatibility fallback for older Frigate integrations.
+    return [
+      {
+        label: "Frigate go2rtc proxy",
+        path: `/api/frigate${instance}/go2rtc/ws/api/ws`,
+      },
+      {
+        label: "Frigate legacy MSE proxy",
+        path: `/api/frigate${instance}/mse/api/ws`,
+      },
+    ];
+  }
+
+  async _signHomeAssistantPath(path) {
+    if (!this._hass?.callWS) {
+      throw new Error("Home Assistant API unavailable: cannot authenticate Frigate proxy");
+    }
+
+    const withQuery = this._withPttQuery(path);
+    const unsignedPath = `${withQuery.pathname}${withQuery.search}`;
+
+    this._log("signing Home Assistant proxy path", unsignedPath);
+    const result = await this._hass.callWS({
+      type: "auth/sign_path",
+      path: unsignedPath,
+      expires: this._config.signed_path_expires,
+    });
+
+    const signedPath = typeof result === "string" ? result : result?.path;
+    if (!signedPath) {
+      throw new Error("Home Assistant did not return a signed Frigate proxy path");
+    }
+
+    const wsUrl = new URL(signedPath, window.location.origin);
+    wsUrl.protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return wsUrl.toString();
+  }
+
+  async _getSignalingTargets() {
+    if (this._config.frigate_proxy) {
+      return this._getFrigateProxyPaths().map((entry) => ({
+        ...entry,
+        resolve: () => this._signHomeAssistantPath(entry.path),
+      }));
+    }
+
+    return [{
+      label: this._config.ws_url ? "custom WebSocket" : "direct go2rtc",
+      resolve: async () => this._buildDirectWsUrl(),
+    }];
   }
 
   async _ensureMicrophone() {
@@ -214,17 +285,53 @@ class Go2RtcPttCard extends HTMLElement {
 
     this._setState("connecting", this._config.connecting_text);
 
-    const pc = new RTCPeerConnection();
+    const targets = await this._getSignalingTargets();
+    const errors = [];
+
+    for (const target of targets) {
+      try {
+        const wsUrl = await target.resolve();
+        this._log("trying signaling target", target.label, this._redactUrl(wsUrl));
+        await this._connectViaWebSocket(wsUrl, target.label);
+        this._log("signaling connected through", target.label);
+        return;
+      } catch (err) {
+        const message = err?.message || String(err);
+        errors.push(`${target.label}: ${message}`);
+        this._log("signaling target failed", target.label, err);
+        this._closeSignalingOnly();
+        if (this._pc) {
+          try { this._pc.close(); } catch (_) {}
+          this._pc = null;
+        }
+      }
+    }
+
+    if (this._config.frigate_proxy) {
+      throw new Error(`Frigate/go2rtc proxy unreachable (${errors.join("; ")})`);
+    }
+    throw new Error(errors[0] || "Unable to reach go2rtc");
+  }
+
+  async _connectViaWebSocket(wsUrl, label) {
+    const pc = new RTCPeerConnection({
+      iceServers: [{
+        urls: [
+          "stun:stun.cloudflare.com:3478",
+          "stun:stun.l.google.com:19302",
+        ],
+      }],
+    });
     this._pc = pc;
 
-    // Audio-only uplink: no video and no camera downlink is rendered.
+    // Audio-only uplink, matching go2rtc's own microphone WebRTC client.
     pc.addTransceiver(this._micTrack, {
       direction: "sendonly",
       streams: [this._micStream],
     });
 
     pc.addEventListener("connectionstatechange", () => {
-      this._log("peer state", pc.connectionState);
+      this._log("peer state", label, pc.connectionState);
       if (pc !== this._pc) return;
 
       if (pc.connectionState === "connected") {
@@ -233,25 +340,38 @@ class Go2RtcPttCard extends HTMLElement {
           this._pressed ? this._config.talking_text : this._config.ready_text,
         );
       } else if (pc.connectionState === "failed") {
-        this._fail(new Error("WebRTC connection failed"));
+        this._fail(new Error("WebRTC media connection failed"));
       } else if (pc.connectionState === "disconnected") {
         if (!this._pressed) this._setState("idle", "");
       }
     });
 
-    const wsUrl = this._buildWsUrl();
-    this._log("signaling", wsUrl);
     const ws = new WebSocket(wsUrl);
     this._ws = ws;
 
     await new Promise((resolve, reject) => {
       let answered = false;
       let opened = false;
-      let timeout = setTimeout(() => reject(new Error("go2rtc connection timeout")), 10000);
+      let settled = false;
+      let timeout = setTimeout(() => finishReject(new Error(`${label} connection timeout`)), 12000);
 
-      const done = () => {
+      const cleanupTimeout = () => {
         if (timeout) clearTimeout(timeout);
         timeout = null;
+      };
+
+      const finishResolve = () => {
+        if (settled) return;
+        settled = true;
+        cleanupTimeout();
+        resolve();
+      };
+
+      const finishReject = (err) => {
+        if (settled) return;
+        settled = true;
+        cleanupTimeout();
+        reject(err);
       };
 
       ws.addEventListener("open", async () => {
@@ -272,15 +392,14 @@ class Go2RtcPttCard extends HTMLElement {
             value: pc.localDescription.sdp,
           }));
         } catch (err) {
-          done();
-          reject(err);
+          finishReject(err);
         }
       }, { once: true });
 
       ws.addEventListener("message", async (ev) => {
         try {
           const msg = JSON.parse(ev.data);
-          this._log("ws message", msg.type);
+          this._log("ws message", label, msg.type);
 
           if (msg.type === "webrtc/candidate" && msg.value) {
             try {
@@ -291,11 +410,9 @@ class Go2RtcPttCard extends HTMLElement {
           } else if (msg.type === "webrtc/answer") {
             await pc.setRemoteDescription({ type: "answer", sdp: msg.value });
             answered = true;
-            done();
-            resolve();
+            finishResolve();
           } else if (msg.type === "error") {
-            done();
-            reject(new Error(msg.value || "go2rtc error"));
+            finishReject(new Error(msg.value || `${label} returned an error`));
           }
         } catch (err) {
           this._log("ws parse/handling error", err);
@@ -304,15 +421,14 @@ class Go2RtcPttCard extends HTMLElement {
 
       ws.addEventListener("error", () => {
         if (!answered) {
-          done();
-          reject(new Error(opened ? "go2rtc WebSocket error" : "Unable to reach go2rtc"));
+          finishReject(new Error(opened ? `${label} WebSocket error` : `${label} could not be opened`));
         }
       });
 
-      ws.addEventListener("close", () => {
+      ws.addEventListener("close", (ev) => {
         if (!answered) {
-          done();
-          reject(new Error("go2rtc WebSocket closed before WebRTC answer"));
+          const reason = ev.reason ? `: ${ev.reason}` : "";
+          finishReject(new Error(`${label} WebSocket closed (${ev.code})${reason}`));
         }
       });
     });
