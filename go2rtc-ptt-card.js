@@ -475,7 +475,12 @@ class Go2RtcPttCard extends HTMLElement {
       }
 
       this._micTrack.enabled = true;
-      this._setState("talking", this._config.talking_text);
+      // Receiving a signaling answer does not guarantee that ICE/DTLS media transport
+      // is ready yet. A warm session can talk immediately; a cold session stays in
+      // "connecting" until connectionstatechange reports an actually connected peer.
+      if (this._pc?.connectionState === "connected") {
+        this._setState("talking", this._config.talking_text);
+      }
     } catch (err) {
       if (this._micTrack) this._micTrack.enabled = false;
       this._fail(err);
